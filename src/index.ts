@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -11,145 +13,6 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import axios, { AxiosInstance } from 'axios';
-
-// Ensembl API interfaces
-interface EnsemblGene {
-  id: string;
-  display_name: string;
-  description: string;
-  biotype: string;
-  species: string;
-  assembly_name: string;
-  seq_region_name: string;
-  start: number;
-  end: number;
-  strand: number;
-  source: string;
-  version: number;
-  logic_name?: string;
-  canonical_transcript?: string;
-}
-
-interface EnsemblTranscript {
-  id: string;
-  parent: string;
-  display_name: string;
-  biotype: string;
-  start: number;
-  end: number;
-  strand: number;
-  is_canonical?: number;
-  length: number;
-  version: number;
-  Translation?: {
-    id: string;
-    start: number;
-    end: number;
-    length: number;
-  };
-  Exon?: EnsemblExon[];
-}
-
-interface EnsemblExon {
-  id: string;
-  start: number;
-  end: number;
-  strand: number;
-  rank: number;
-  phase: number;
-  end_phase: number;
-  version: number;
-}
-
-interface EnsemblVariant {
-  id: string;
-  seq_region_name: string;
-  start: number;
-  end: number;
-  strand: number;
-  allele_string: string;
-  variant_class: string;
-  source: string;
-  most_severe_consequence: string;
-  MAF?: number;
-  minor_allele?: string;
-  clinical_significance?: string[];
-}
-
-interface EnsemblHomolog {
-  id: string;
-  protein_id?: string;
-  species: string;
-  type: string;
-  target: {
-    id: string;
-    protein_id?: string;
-    species: string;
-    perc_id: number;
-    perc_pos: number;
-  };
-  dn_ds?: number;
-  taxonomy_level: string;
-}
-
-interface EnsemblRegulatoryFeature {
-  id: string;
-  feature_type: string;
-  start: number;
-  end: number;
-  strand: number;
-  bound_start: number;
-  bound_end: number;
-  description: string;
-  cell_type?: string[];
-  activity?: string;
-}
-
-interface EnsemblSpecies {
-  name: string;
-  display_name: string;
-  taxonomy_id: number;
-  assembly: string;
-  release: number;
-  division: string;
-  strain?: string;
-  strain_collection?: string;
-}
-
-interface EnsemblXref {
-  primary_id: string;
-  display_id: string;
-  version?: string;
-  description?: string;
-  dbname: string;
-  info_type: string;
-  info_text?: string;
-  linkage_annotation?: string[];
-}
-
-interface EnsemblSequence {
-  id: string;
-  desc?: string;
-  seq: string;
-  molecule: string;
-  version?: number;
-}
-
-interface EnsemblAssemblyInfo {
-  assembly_name: string;
-  assembly_date: string;
-  assembly_accession: string;
-  genebuild_last_geneset_update: string;
-  genebuild_initial_release_date: string;
-  genebuild_start_date: string;
-  genebuild_version: string;
-  genebuild_method: string;
-  golden_path_length: number;
-  total_coding_sequence_length: number;
-  total_genome_length: number;
-  coord_system_versions: string[];
-  karyotype: string[];
-}
 
 // Type guards and validation functions
 const isValidGeneArgs = (
@@ -205,7 +68,7 @@ const isValidVariantArgs = (
     typeof args.region === 'string' &&
     args.region.length > 0 &&
     (args.species === undefined || typeof args.species === 'string') &&
-    (args.format === undefined || ['json', 'vcf'].includes(args.format)) &&
+    (args.format === undefined || ['json'].includes(args.format)) &&
     (args.consequence_type === undefined ||
      (Array.isArray(args.consequence_type) && args.consequence_type.every((c: any) => typeof c === 'string')))
   );
@@ -315,7 +178,7 @@ const isValidGeneTreeArgs = (
     typeof args.gene_id === 'string' &&
     args.gene_id.length > 0 &&
     (args.species === undefined || typeof args.species === 'string') &&
-    (args.format === undefined || ['json', 'newick', 'phyloxml'].includes(args.format)) &&
+    (args.format === undefined || ['json', 'phyloxml'].includes(args.format)) &&
     (args.clusterset_id === undefined || typeof args.clusterset_id === 'string')
   );
 };
@@ -330,60 +193,6 @@ const isValidMotifArgs = (
     args.region.length > 0 &&
     (args.species === undefined || typeof args.species === 'string') &&
     (args.binding_matrix === undefined || typeof args.binding_matrix === 'string')
-  );
-};
-
-const isValidTranslateArgs = (
-  args: any
-): args is { sequence: string; genetic_code?: number } => {
-  return (
-    typeof args === 'object' &&
-    args !== null &&
-    typeof args.sequence === 'string' &&
-    args.sequence.length > 0 &&
-    (args.genetic_code === undefined || (typeof args.genetic_code === 'number' && args.genetic_code >= 1 && args.genetic_code <= 31))
-  );
-};
-
-const isValidVariantConsequenceArgs = (
-  args: any
-): args is { variants: string[]; species?: string } => {
-  return (
-    typeof args === 'object' &&
-    args !== null &&
-    Array.isArray(args.variants) &&
-    args.variants.length > 0 &&
-    args.variants.every((v: any) => typeof v === 'string' && v.length > 0) &&
-    (args.species === undefined || typeof args.species === 'string')
-  );
-};
-
-const isValidMapCoordinatesArgs = (
-  args: any
-): args is { region: string; species?: string; target_assembly: string } => {
-  return (
-    typeof args === 'object' &&
-    args !== null &&
-    typeof args.region === 'string' &&
-    args.region.length > 0 &&
-    (args.species === undefined || typeof args.species === 'string') &&
-    typeof args.target_assembly === 'string' &&
-    args.target_assembly.length > 0
-  );
-};
-
-const isValidBatchSequenceArgs = (
-  args: any
-): args is { regions: string[]; species?: string; format?: string } => {
-  return (
-    typeof args === 'object' &&
-    args !== null &&
-    Array.isArray(args.regions) &&
-    args.regions.length > 0 &&
-    args.regions.length <= 50 &&
-    args.regions.every((r: any) => typeof r === 'string' && r.length > 0) &&
-    (args.species === undefined || typeof args.species === 'string') &&
-    (args.format === undefined || ['json', 'fasta'].includes(args.format))
   );
 };
 
@@ -428,6 +237,9 @@ class EnsemblServer {
   }
 
   private setupResourceHandlers() {
+    // All resources are addressed through templates.
+    this.server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
+
     // List available resource templates
     this.server.setRequestHandler(
       ListResourceTemplatesRequestSchema,
@@ -440,40 +252,16 @@ class EnsemblServer {
             description: 'Complete gene information and annotations from Ensembl',
           },
           {
-            uriTemplate: 'ensembl://transcript/{transcript_id}',
-            name: 'Ensembl transcript details',
-            mimeType: 'application/json',
-            description: 'Transcript structure and exon information',
-          },
-          {
             uriTemplate: 'ensembl://sequence/{region}',
             name: 'Genomic sequence',
             mimeType: 'text/plain',
             description: 'DNA sequence for genomic coordinates',
           },
           {
-            uriTemplate: 'ensembl://variants/{region}',
-            name: 'Genetic variants',
-            mimeType: 'application/json',
-            description: 'Variants and their consequences in genomic region',
-          },
-          {
             uriTemplate: 'ensembl://homologues/{gene_id}',
             name: 'Gene homologs',
             mimeType: 'application/json',
             description: 'Orthologous and paralogous genes across species',
-          },
-          {
-            uriTemplate: 'ensembl://regulatory/{region}',
-            name: 'Regulatory features',
-            mimeType: 'application/json',
-            description: 'Regulatory elements in genomic region',
-          },
-          {
-            uriTemplate: 'ensembl://assembly/{species}',
-            name: 'Assembly information',
-            mimeType: 'application/json',
-            description: 'Genome assembly and species metadata',
           },
         ],
       })
@@ -486,11 +274,12 @@ class EnsemblServer {
         const uri = request.params.uri;
 
         // Handle gene info requests
-        const geneMatch = uri.match(/^ensembl:\/\/gene\/([^\/]+)$/);
+        const geneMatch = uri.match(/^ensembl:\/\/gene\/([^/]+)$/);
         if (geneMatch) {
           const geneId = geneMatch[1];
           try {
             const result = await this.handleLookupGene({ gene_id: geneId });
+            if ('isError' in result && result.isError) throw new Error(result.content[0].text);
             return {
               contents: [
                 {
@@ -514,6 +303,7 @@ class EnsemblServer {
           const region = decodeURIComponent(sequenceMatch[1]);
           try {
             const result = await this.handleGetSequence({ region });
+            if ('isError' in result && result.isError) throw new Error(result.content[0].text);
             return {
               contents: [
                 {
@@ -532,11 +322,12 @@ class EnsemblServer {
         }
 
         // Handle homolog requests
-        const homologMatch = uri.match(/^ensembl:\/\/homologues\/([^\/]+)$/);
+        const homologMatch = uri.match(/^ensembl:\/\/homologues\/([^/]+)$/);
         if (homologMatch) {
           const geneId = homologMatch[1];
           try {
             const result = await this.handleGetHomologs({ gene_id: geneId });
+            if ('isError' in result && result.isError) throw new Error(result.content[0].text);
             return {
               contents: [
                 {
@@ -563,7 +354,7 @@ class EnsemblServer {
   }
 
   private setupToolHandlers() {
-    this.server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    const catalog: { tools: Tool[] } = {
       tools: [
         // Gene & Transcript Information
         {
@@ -595,15 +386,15 @@ class EnsemblServer {
         },
         {
           name: 'search_genes',
-          description: 'Search for genes by name, description, or identifier',
+          description: 'Look up a gene by exact symbol or synonym',
           inputSchema: {
             type: 'object',
             properties: {
-              query: { type: 'string', description: 'Search term (gene name, description, or partial match)' },
+              query: { type: 'string', description: 'Gene symbol or synonym' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
               feature: { type: 'string', enum: ['gene', 'transcript'], description: 'Feature type to search (default: gene)' },
               biotype: { type: 'string', description: 'Filter by biotype (e.g., protein_coding, lncRNA)' },
-              limit: { type: 'number', description: 'Maximum results (1-200, default: 25)', minimum: 1, maximum: 200 },
+              limit: { type: 'integer', description: 'Maximum results (1-200, default: 25)', minimum: 1, maximum: 200 },
             },
             required: ['query'],
           },
@@ -644,7 +435,7 @@ class EnsemblServer {
             type: 'object',
             properties: {
               sequence: { type: 'string', description: 'DNA sequence to translate' },
-              genetic_code: { type: 'number', description: 'Genetic code table (default: 1 for standard)', minimum: 1, maximum: 31 },
+              genetic_code: { type: 'integer', const: 1, description: 'Only the standard genetic code (1) is supported' },
             },
             required: ['sequence'],
           },
@@ -673,7 +464,7 @@ class EnsemblServer {
             properties: {
               gene_id: { type: 'string', description: 'Ensembl gene ID' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
-              format: { type: 'string', enum: ['json', 'newick', 'phyloxml'], description: 'Tree format (default: json)' },
+              format: { type: 'string', enum: ['json', 'phyloxml'], description: 'Tree format (default: json)' },
               clusterset_id: { type: 'string', description: 'Specific clusterset ID (optional)' },
             },
             required: ['gene_id'],
@@ -688,7 +479,7 @@ class EnsemblServer {
             properties: {
               region: { type: 'string', description: 'Genomic region (chr:start-end)' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
-              format: { type: 'string', enum: ['json', 'vcf'], description: 'Output format (default: json)' },
+              format: { type: 'string', enum: ['json'], description: 'Output format (default: json)' },
               consequence_type: { type: 'array', items: { type: 'string' }, description: 'Filter by consequence types' },
             },
             required: ['region'],
@@ -700,7 +491,7 @@ class EnsemblServer {
           inputSchema: {
             type: 'object',
             properties: {
-              variants: { type: 'array', items: { type: 'string' }, description: 'Variant IDs or HGVS notation' },
+              variants: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 }, description: 'Variant IDs or HGVS notation' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
             },
             required: ['variants'],
@@ -715,8 +506,6 @@ class EnsemblServer {
             properties: {
               region: { type: 'string', description: 'Genomic region (chr:start-end)' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
-              feature_type: { type: 'string', description: 'Regulatory feature type (optional)' },
-              cell_type: { type: 'string', description: 'Cell type context (optional)' },
             },
             required: ['region'],
           },
@@ -729,7 +518,6 @@ class EnsemblServer {
             properties: {
               region: { type: 'string', description: 'Genomic region (chr:start-end)' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
-              binding_matrix: { type: 'string', description: 'Specific binding matrix (optional)' },
             },
             required: ['region'],
           },
@@ -757,9 +545,10 @@ class EnsemblServer {
             properties: {
               region: { type: 'string', description: 'Genomic region (chr:start-end)' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
+              source_assembly: { type: 'string', minLength: 1, description: 'Source assembly name' },
               target_assembly: { type: 'string', description: 'Target assembly name' },
             },
-            required: ['region', 'target_assembly'],
+            required: ['region', 'source_assembly', 'target_assembly'],
           },
         },
         // Species & Assembly Information
@@ -825,11 +614,18 @@ class EnsemblServer {
           },
         },
       ],
-    }));
+    };
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => catalog);
+    const ajv = new AjvJsonSchemaValidator();
+    const validators = new Map(catalog.tools.map(tool => [
+      tool.name, ajv.getValidator({ ...tool.inputSchema, additionalProperties: false }),
+    ]));
 
     this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const { name, arguments: args } = request.params;
 
+      const check = validators.get(name)?.(args ?? {});
+      if (check && !check.valid) throw new McpError(ErrorCode.InvalidParams, check.errorMessage);
       switch (name) {
         // Gene & Transcript Information
         case 'lookup_gene':
@@ -929,7 +725,10 @@ class EnsemblServer {
       const species = this.getDefaultSpecies(args.species);
       const format = args.format || 'json';
 
-      let endpoint = `/lookup/id/${args.gene_id}`;
+      const id = encodeURIComponent(args.gene_id);
+      const endpoint = /^(?:ENS[A-Z]*\d+(?:\.\d+)?|MGP_[\w]+_G\d+|WBGene\d+)$/i.test(args.gene_id)
+        ? '/lookup/id/' + id
+        : '/lookup/symbol/' + encodeURIComponent(species) + '/' + id;
       const params: any = { species };
 
       if (args.expand) {
@@ -1003,27 +802,25 @@ class EnsemblServer {
       const feature = args.feature || 'gene';
       const limit = args.limit || 25;
 
-      const params: any = {
-        q: args.query,
-        species,
-        feature,
-        limit,
-      };
-
+      const response = await this.apiClient.get(
+        '/xrefs/symbol/' + encodeURIComponent(species) + '/' + encodeURIComponent(args.query),
+        { params: { object_type: feature } },
+      );
+      if (!Array.isArray(response.data)) throw new Error('Invalid Ensembl symbol response');
+      const results = [];
       if (args.biotype) {
-        params.biotype = args.biotype;
+        for (let i = 0; i < response.data.length && results.length < limit; i += 100) {
+          const batch = response.data.slice(i, i + 100);
+          const details = await this.apiClient.post('/lookup/id', { ids: batch.map(row => row.id) });
+          for (const row of batch) {
+            if (details.data[row.id]?.biotype === args.biotype) results.push(row);
+            if (results.length === limit) break;
+          }
+        }
+      } else {
+        results.push(...response.data.slice(0, limit));
       }
-
-      const response = await this.apiClient.get('/search', { params });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(response.data, null, 2),
-          },
-        ],
-      };
+      return { content: [{ type: 'text', text: JSON.stringify(results, null, 2) }] };
     } catch (error) {
       return this.handleError(error, 'searching genes');
     }
@@ -1135,7 +932,10 @@ class EnsemblServer {
         'GGT': 'G', 'GGC': 'G', 'GGA': 'G', 'GGG': 'G',
       };
 
-      const sequence = args.sequence.toUpperCase().replace(/[^ATCG]/g, '');
+      const sequence = args.sequence.toUpperCase().replace(/\s/g, '');
+      if (!/^[ATCG]+$/.test(sequence)) {
+        throw new Error('Expected unambiguous DNA. No characters were discarded.');
+      }
       let protein = '';
 
       for (let i = 0; i < sequence.length - 2; i += 3) {
@@ -1172,80 +972,14 @@ class EnsemblServer {
     try {
       const species = this.getDefaultSpecies(args.species);
 
-      // Use overlap endpoint to get gene information from different species
-      // This provides comparative information by looking up the same gene in different organisms
-      const geneResponse = await this.apiClient.get(`/lookup/id/${args.gene_id}`, {
-        params: { species }
+      const accept = args.format === 'xml' ? 'text/xml' : 'application/json';
+      const response = await this.apiClient.get('/homology/id/' + encodeURIComponent(species) +
+        '/' + encodeURIComponent(args.gene_id), {
+        params: { target_species: args.target_species, type: args.type, sequence: 'none' },
+        headers: { Accept: accept, 'Content-Type': accept },
       });
-
-      const gene = geneResponse.data;
-
-      // Get orthologs by looking up the same gene symbol in other species
-      const targetSpecies = args.target_species || 'mus_musculus'; // Default to mouse
-
-      try {
-        const orthologResponse = await this.apiClient.get(`/lookup/symbol/${targetSpecies}/${gene.display_name}`);
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                source_gene: {
-                  id: gene.id,
-                  symbol: gene.display_name,
-                  species: species,
-                  description: gene.description,
-                  location: `${gene.seq_region_name}:${gene.start}-${gene.end}`,
-                  biotype: gene.biotype
-                },
-                ortholog: {
-                  id: orthologResponse.data.id,
-                  symbol: orthologResponse.data.display_name,
-                  species: targetSpecies,
-                  description: orthologResponse.data.description,
-                  location: `${orthologResponse.data.seq_region_name}:${orthologResponse.data.start}-${orthologResponse.data.end}`,
-                  biotype: orthologResponse.data.biotype
-                },
-                analysis: {
-                  method: 'Gene symbol ortholog lookup',
-                  conservation: 'Symbol-based orthology',
-                  note: 'Genes with same symbol across species are typically orthologs'
-                }
-              }, null, 2),
-            },
-          ],
-        };
-      } catch (orthologError) {
-        // Return information about the source gene even if ortholog not found
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                source_gene: {
-                  id: gene.id,
-                  symbol: gene.display_name,
-                  species: species,
-                  description: gene.description,
-                  location: `${gene.seq_region_name}:${gene.start}-${gene.end}`,
-                  biotype: gene.biotype
-                },
-                ortholog_search: {
-                  target_species: targetSpecies,
-                  result: 'No ortholog found with same gene symbol',
-                  suggestion: 'Try different target species or use gene family analysis'
-                },
-                available_data: {
-                  gene_info: 'Complete source gene information available',
-                  cross_references: 'Use get_xrefs tool for external database links',
-                  sequences: 'Use get_sequence tool for sequence comparison'
-                }
-              }, null, 2),
-            },
-          ],
-        };
-      }
+      const text = typeof response.data === 'string' ? response.data : JSON.stringify(response.data, null, 2);
+      return { content: [{ type: 'text', text }] };
     } catch (error) {
       return this.handleError(error, 'fetching comparative gene data');
     }
@@ -1259,18 +993,13 @@ class EnsemblServer {
     try {
       const format = args.format || 'json';
 
-      let endpoint = `/genetree/id/${args.gene_id}`;
-      const params: any = {};
-
-      if (args.clusterset_id) {
-        params.clusterset_id = args.clusterset_id;
-      }
-
-      if (format !== 'json') {
-        params.format = format;
-      }
-
-      const response = await this.apiClient.get(endpoint, { params });
+      const species = this.getDefaultSpecies(args.species);
+      const endpoint = '/genetree/member/id/' + encodeURIComponent(species) + '/' + encodeURIComponent(args.gene_id);
+      const accept = format === 'phyloxml' ? 'text/x-phyloxml+xml' : 'application/json';
+      const response = await this.apiClient.get(endpoint, {
+        params: { clusterset_id: args.clusterset_id },
+        headers: { Accept: accept, 'Content-Type': accept },
+      });
 
       return {
         content: [
@@ -1294,42 +1023,15 @@ class EnsemblServer {
 
     try {
       const species = this.getDefaultSpecies(args.species);
-      const format = args.format || 'json';
       const region = this.formatGenomicRegion(args.region);
-
-      // Try overlap endpoint first as variation/region may not have data for all regions
-      try {
-        const response = await this.apiClient.get(`/overlap/region/${species}/${region}`, {
-          params: { feature: 'variation' }
-        });
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(response.data, null, 2),
-            },
-          ],
-        };
-      } catch (overlapError) {
-        // Fallback to variation endpoint
-        const params: any = { format };
-
-        if (args.consequence_type) {
-          params.consequence_type = args.consequence_type.join(',');
-        }
-
-        const response = await this.apiClient.get(`/variation/region/${species}/${region}`, { params });
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(response.data, null, 2),
-            },
-          ],
-        };
-      }
+      const response = await this.apiClient.get('/overlap/region/' + species + '/' + region, {
+        params: { feature: 'variation' },
+      });
+      if (!Array.isArray(response.data)) throw new Error('Invalid Ensembl overlap response');
+      const rows = args.consequence_type?.length
+        ? response.data.filter(row => args.consequence_type?.includes(row.consequence_type))
+        : response.data;
+      return { content: [{ type: 'text', text: JSON.stringify(rows, null, 2) }] };
     } catch (error) {
       return this.handleError(error, 'fetching variants');
     }
@@ -1338,13 +1040,12 @@ class EnsemblServer {
   private async handleGetVariantConsequences(args: any) {
     try {
       const species = this.getDefaultSpecies(args.species);
-      const variants = args.variants.join('\n');
-
-      const response = await this.apiClient.post(`/vep/species/${species}/region`, variants, {
-        headers: {
-          'Content-Type': 'text/plain',
-        },
-      });
+      const hgvs = args.variants.every((id: string) => id.includes(':'));
+      if (!hgvs && args.variants.some((id: string) => id.includes(':'))) {
+        throw new Error('Submit identifiers and HGVS notations separately');
+      }
+      const response = await this.apiClient.post('/vep/' + encodeURIComponent(species) + (hgvs ? '/hgvs' : '/id'),
+        hgvs ? { hgvs_notations: args.variants } : { ids: args.variants });
 
       return {
         content: [
@@ -1359,90 +1060,28 @@ class EnsemblServer {
     }
   }
 
-  private async handleGetRegulatoryFeatures(args: any) {
-    if (!isValidRegulatoryArgs(args)) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid regulatory feature arguments');
-    }
-
+  private async overlap(args: { species?: string; region: string }, feature: string) {
     try {
       const species = this.getDefaultSpecies(args.species);
       const region = this.formatGenomicRegion(args.region);
-
-      // Try overlap endpoint for regulatory features
-      try {
-        const response = await this.apiClient.get(`/overlap/region/${species}/${region}`, {
-          params: { feature: 'regulatory' }
-        });
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(response.data, null, 2),
-            },
-          ],
-        };
-      } catch (overlapError) {
-        // Alternative: try the overlap endpoint with different feature types
-        const features = ['gene', 'transcript'];
-        const results = [];
-
-        for (const feature of features) {
-          try {
-            const response = await this.apiClient.get(`/overlap/region/${species}/${region}`, {
-              params: { feature }
-            });
-            results.push({ feature, data: response.data });
-          } catch (e) {
-            // Continue to next feature
-          }
-        }
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                message: 'Regulatory features not available, showing overlapping genomic features',
-                features: results
-              }, null, 2),
-            },
-          ],
-        };
-      }
+      const response = await this.apiClient.get('/overlap/region/' + species + '/' + region, {
+        params: { feature },
+      });
+      if (!Array.isArray(response.data)) throw new Error('Invalid Ensembl overlap response');
+      return { content: [{ type: 'text', text: JSON.stringify(response.data, null, 2) }] };
     } catch (error) {
-      return this.handleError(error, 'fetching regulatory features');
+      return this.handleError(error, 'fetching ' + feature + ' features');
     }
   }
 
+  private async handleGetRegulatoryFeatures(args: any) {
+    if (!isValidRegulatoryArgs(args)) throw new McpError(ErrorCode.InvalidParams, 'Invalid regulatory arguments');
+    return this.overlap(args, 'regulatory');
+  }
+
   private async handleGetMotifFeatures(args: any) {
-    if (!isValidMotifArgs(args)) {
-      throw new McpError(ErrorCode.InvalidParams, 'Invalid motif feature arguments');
-    }
-
-    try {
-      const species = this.getDefaultSpecies(args.species);
-      const region = this.formatGenomicRegion(args.region);
-
-      const params: any = {};
-
-      if (args.binding_matrix) {
-        params.binding_matrix = args.binding_matrix;
-      }
-
-      const response = await this.apiClient.get(`/regulatory/species/${species}/microarray/${region}`, { params });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(response.data, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      return this.handleError(error, 'fetching motif features');
-    }
+    if (!isValidMotifArgs(args)) throw new McpError(ErrorCode.InvalidParams, 'Invalid motif arguments');
+    return this.overlap(args, 'motif');
   }
 
   private async handleGetXrefs(args: any) {
@@ -1483,7 +1122,8 @@ class EnsemblServer {
       const species = this.getDefaultSpecies(args.species);
       const region = this.formatGenomicRegion(args.region);
 
-      const response = await this.apiClient.get(`/map/coords/${species}/${args.target_assembly}/${region}`);
+      const response = await this.apiClient.get('/map/' + species + '/' +
+        encodeURIComponent(args.source_assembly) + '/' + region + '/' + encodeURIComponent(args.target_assembly));
 
       return {
         content: [
@@ -1622,10 +1262,12 @@ class EnsemblServer {
             species,
             format,
           });
+          const text = sequenceResult.content[0].text;
+          if ('isError' in sequenceResult && sequenceResult.isError) throw new Error(text);
           results.push({
             region,
             success: true,
-            data: JSON.parse(sequenceResult.content[0].text),
+            data: format === 'json' ? JSON.parse(text) : text,
           });
         } catch (error) {
           results.push({
@@ -1637,6 +1279,7 @@ class EnsemblServer {
       }
 
       return {
+        isError: results.every(item => !item.success),
         content: [
           {
             type: 'text',

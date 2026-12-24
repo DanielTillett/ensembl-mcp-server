@@ -15,7 +15,7 @@ This server enables seamless access to Ensembl's vast genomic database through a
 
 - **Gene Lookup**: Get detailed gene information by Ensembl ID or gene symbol
 - **Transcript Analysis**: Retrieve all transcripts for a gene with structural details
-- **Gene Search**: Search genes by name, description, or identifier with filtering options
+- **Gene Search**: Look up a gene symbol or synonym with optional filters
 
 ### Sequence Data
 
@@ -40,7 +40,6 @@ This server enables seamless access to Ensembl's vast genomic database through a
 
 - **Regulatory Elements**: Access enhancers, promoters, and TFBS data
 - **Motif Features**: Get transcription factor binding motifs
-- **Cell Type Context**: Filter regulatory features by cell type
 
 ### Cross-References & Annotations
 
@@ -63,7 +62,7 @@ This server enables seamless access to Ensembl's vast genomic database through a
 
 ```bash
 # Clone or download the server files
-cd ensembl-server
+cd ensembl-mcp-server
 
 # Install dependencies
 npm install
@@ -93,13 +92,13 @@ npm run build
 
 3. **Restart Claude Desktop** to load the server
 
-### Available Tools (25 total)
+### Available Tools (19 total)
 
 #### Gene & Transcript Information
 
 - `lookup_gene` - Get detailed gene information by stable ID or symbol
 - `get_transcripts` - Get all transcripts for a gene with detailed structure
-- `search_genes` - Search for genes by name, description, or identifier
+- `search_genes` - Look up a symbol or synonym
 
 #### Sequence Data
 
@@ -182,12 +181,10 @@ Default species is `homo_sapiens` when not specified.
 - **JSON**: Structured data (default for most tools)
 - **FASTA**: Sequence data
 - **GFF**: Genomic feature format
-- **VCF**: Variant call format
 
 ### Tree Formats
 
 - **JSON**: Structured tree data
-- **Newick**: Standard phylogenetic format
 - **PhyloXML**: Rich phylogenetic format
 
 ## Error Handling
@@ -227,7 +224,7 @@ This server provides access to major Ensembl REST API endpoints:
 ### Lookup & Search
 
 - `/lookup/id/{id}` - Gene/transcript lookup
-- `/search` - Gene search functionality
+- `/xrefs/symbol/{species}/{symbol}` - Gene search functionality
 
 ### Sequences
 
@@ -236,23 +233,23 @@ This server provides access to major Ensembl REST API endpoints:
 
 ### Comparative Genomics
 
-- `/homology/id/{id}` - Homology data
-- `/genetree/id/{id}` - Gene trees
+- `/homology/id/{species}/{id}` - Homology data
+- `/genetree/member/id/{species}/{id}` - Gene trees
 
 ### Variation
 
-- `/variation/region/{species}/{region}` - Variant data
-- `/vep/species/{species}/region` - Variant effect prediction
+- `/overlap/region/{species}/{region}` - Variant data
+- `/vep/{species}/id` or `/vep/{species}/hgvs` - Variant effect prediction
 
 ### Regulation
 
-- `/regulatory/species/{species}/region/{region}` - Regulatory features
-- `/regulatory/species/{species}/microarray/{region}` - Motif features
+- `/overlap/region/{species}/{region}?feature=regulatory` - Regulatory features
+- `/overlap/region/{species}/{region}?feature=motif` - Motif features
 
 ### Cross-references
 
 - `/xrefs/id/{id}` - External database references
-- `/map/coords/{species}/{assembly}/{region}` - Coordinate mapping
+- `/map/{species}/{source}/{region}/{target}` - Coordinate mapping
 
 ### Information
 
@@ -299,3 +296,7 @@ title = {Ensembl MCP Server},
 year = {2025},
 howpublished = {https://github.com/Augmented-Nature/Ensembl-MCP-Server},
 note = {Accessed: 2025-06-29}
+
+## Local checks
+
+Use Node.js 26 or later. Run `npm ci` and `npm test` to build the server and run offline tests over MCP stdio. Run `npm start` to start the server.
