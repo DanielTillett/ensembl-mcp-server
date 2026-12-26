@@ -1,154 +1,84 @@
-![Logo](logo.png)
-# Unofficial Ensembl MCP Server
+# Unofficial Ensembl MCP server
 
-A comprehensive Model Context Protocol (MCP) server that provides access to the Ensembl REST API for genomic data, comparative genomics, and biological annotations.
+Look up genes, transcripts and genomic regions and map coordinates between assemblies.
 
-**Developed by [Augmented Nature](https://augmentednature.ai)**
+Record the species and assembly with each interval. A coordinate alone does not identify a unique region.
 
-## Overview
+## Connect a client
 
-This server enables seamless access to Ensembl's vast genomic database through a standardized MCP interface. It supports gene lookups, sequence retrieval, variant analysis, comparative genomics, regulatory features, and much more across multiple species.
+Use Node.js 26 or later. Run these commands in the repository directory.
 
-## Features
-
-### Gene & Transcript Information
-
-- **Gene Lookup**: Get detailed gene information by Ensembl ID or gene symbol
-- **Transcript Analysis**: Retrieve all transcripts for a gene with structural details
-- **Gene Search**: Look up a gene symbol or synonym with optional filters
-
-### Sequence Data
-
-- **Genomic Sequences**: Extract DNA sequences for any genomic region or feature
-- **CDS Sequences**: Get coding sequences for specific transcripts
-- **Sequence Translation**: Translate DNA sequences to protein sequences
-- **Repeat Masking**: Support for hard and soft repeat masking
-
-### Comparative Genomics
-
-- **Homolog Detection**: Find orthologous and paralogous genes across species
-- **Phylogenetic Trees**: Generate gene family trees in multiple formats
-- **Cross-Species Analysis**: Compare genes and genomes across different organisms
-
-### Variant Data
-
-- **Variant Retrieval**: Get genetic variants in genomic regions
-- **Consequence Prediction**: Predict variant effects on genes and transcripts
-- **Population Genetics**: Access allele frequencies and population data
-
-### Regulatory Features
-
-- **Regulatory Elements**: Access enhancers, promoters, and TFBS data
-- **Motif Features**: Get transcription factor binding motifs
-
-### Cross-References & Annotations
-
-- **External Database Links**: Get cross-references to PDB, EMBL, RefSeq, etc.
-- **Coordinate Mapping**: Convert coordinates between genome assemblies
-- **Ontology Terms**: Access GO terms and functional annotations
-
-### Species & Assembly Information
-
-- **Species Lists**: Browse available species and assemblies
-- **Assembly Statistics**: Get genome assembly information and statistics
-- **Karyotype Data**: Access chromosome information and banding patterns
-
-### Batch Processing
-
-- **Batch Gene Lookup**: Process multiple genes simultaneously
-- **Batch Sequence Fetch**: Retrieve sequences for multiple regions efficiently
-
-## Installation
-
-```bash
-# Clone or download the server files
-cd ensembl-mcp-server
-
-# Install dependencies
-npm install
-
-# Build the server
-npm run build
+```sh
+npm ci
+npm test
 ```
 
-## Usage with Claude Desktop
+Replace `/absolute/path/to` with the directory that contains your checkout. Add this entry to your client’s Model Context Protocol (MCP) configuration. The client starts the server over standard input and output.
 
-### Setup Instructions
+```json
+{
+  "mcpServers": {
+    "ensembl": {
+      "command": "node",
+      "args": [
+        "/absolute/path/to/ensembl-mcp-server/build/index.js"
+      ]
+    }
+  }
+}
+```
 
-1. **Build the server** (if not already done):
+## Try a request
 
-   ```bash
-   npm run build
-   ```
+Select `lookup_gene` in your MCP client. Pass this JSON as the tool arguments.
 
-2. **Add to Claude Desktop configuration**:
+```json
+{
+  "gene_id": "ENSG00000139618"
+}
+```
 
-   - Open Claude Desktop
-   - Go to Settings → MCP Servers
-   - Add a new server with:
-     - **Name**: `ensembl`
-     - **Command**: `node`
-     - **Args**: `/path/to/ensembl-server/build/index.js`
+## Use with BioClaw
 
-3. **Restart Claude Desktop** to load the server
+Set `ENSEMBL_MCP_SERVER_PATH` in BioClaw’s `.env` to the absolute path of this checkout. Run `npm run test:genomics` from BioClaw to check the [whole suite](https://github.com/DanielTillett/bioclaw/blob/main/docs/servers.md). Prepare the other servers in the suite first.
 
-### Available Tools (19 total)
+## Operation reference
 
-#### Gene & Transcript Information
+The server exposes 19 tools and 19 operations.
 
-- `lookup_gene` - Get detailed gene information by stable ID or symbol
-- `get_transcripts` - Get all transcripts for a gene with detailed structure
-- `search_genes` - Look up a symbol or synonym
+These tools take arguments directly. Use `tools/list` for the full schema. A dash means that the schema has no required fields.
 
-#### Sequence Data
+| Tool | Required fields |
+| --- | --- |
+| `lookup_gene` | `gene_id` |
+| `get_transcripts` | `gene_id` |
+| `search_genes` | `query` |
+| `get_sequence` | `region` |
+| `get_cds_sequence` | `transcript_id` |
+| `translate_sequence` | `sequence` |
+| `get_homologs` | `gene_id` |
+| `get_gene_tree` | `gene_id` |
+| `get_variants` | `region` |
+| `get_variant_consequences` | `variants` |
+| `get_regulatory_features` | `region` |
+| `get_motif_features` | `region` |
+| `get_xrefs` | `gene_id` |
+| `map_coordinates` | `region`, `source_assembly`, `target_assembly` |
+| `list_species` | — |
+| `get_assembly_info` | — |
+| `get_karyotype` | — |
+| `batch_gene_lookup` | `gene_ids` |
+| `batch_sequence_fetch` | `regions` |
 
-- `get_sequence` - Get DNA sequence for genomic coordinates or gene/transcript ID
-- `get_cds_sequence` - Get coding sequence (CDS) for a transcript
-- `translate_sequence` - Translate DNA sequence to protein sequence
+## Read a resource
 
-#### Comparative Genomics
+If your client supports MCP resources, call `resources/templates/list` to see the available templates. Replace the fields in braces with your values and use `resources/read` to retrieve a record.
 
-- `get_homologs` - Find orthologous and paralogous genes across species
-- `get_gene_tree` - Get phylogenetic tree for gene family
+- `ensembl://gene/{gene_id}`
+- `ensembl://sequence/{region}`
+- `ensembl://homologues/{gene_id}`
 
-#### Variant Data
-
-- `get_variants` - Get genetic variants in a genomic region
-- `get_variant_consequences` - Predict consequences of variants on genes and transcripts
-
-#### Regulatory Features
-
-- `get_regulatory_features` - Get regulatory elements in genomic region
-- `get_motif_features` - Get transcription factor binding motifs in genomic region
-
-#### Cross-References & Annotations
-
-- `get_xrefs` - Get external database cross-references for genes
-- `map_coordinates` - Convert coordinates between genome assemblies
-
-#### Species & Assembly Information
-
-- `list_species` - Get list of available species and assemblies
-- `get_assembly_info` - Get genome assembly information and statistics
-- `get_karyotype` - Get chromosome information and karyotype
-
-#### Batch Processing
-
-- `batch_gene_lookup` - Look up multiple genes simultaneously
-- `batch_sequence_fetch` - Fetch sequences for multiple regions or features
-
-### Example Usage in Claude Desktop
-
-Once connected, you can use natural language to access genomic data:
-
-- "Look up the BRCA2 gene and get its sequence"
-- "Find orthologs of TP53 in mouse"
-- "Get variants in the region chr17:43044295-43125364"
-- "Search for insulin-related genes"
-- "Get the assembly information for human genome"
-- "Translate this DNA sequence to protein: ATGAAACGC..."
-
-## Supported Species
+## Supported species
 
 The server supports all species available in Ensembl, including:
 
@@ -160,7 +90,7 @@ The server supports all species available in Ensembl, including:
 
 Default species is `homo_sapiens` when not specified.
 
-## Input Formats
+## Input formats
 
 ### Genomic Regions
 
@@ -174,7 +104,7 @@ Default species is `homo_sapiens` when not specified.
 - Gene symbols: `BRCA2`, `TP53`
 - RefSeq IDs: `NM_000059`
 
-## Output Formats
+## Output formats
 
 ### Primary Formats
 
@@ -187,7 +117,7 @@ Default species is `homo_sapiens` when not specified.
 - **JSON**: Structured tree data
 - **PhyloXML**: Rich phylogenetic format
 
-## Error Handling
+## Error handling
 
 The server provides comprehensive error handling:
 
@@ -196,107 +126,19 @@ The server provides comprehensive error handling:
 - **Network Issues**: Timeout and connectivity error handling
 - **Species Validation**: Automatic species name validation
 
-## Rate Limiting
-
-The server respects Ensembl's rate limiting guidelines:
-
-- Maximum 15 requests per second
-- Appropriate delays between batch operations
-- Connection pooling for efficiency
-
-## Configuration
-
-### Environment Variables
-
-- `ENSEMBL_BASE_URL`: Override default API base URL
-- `REQUEST_TIMEOUT`: Set custom timeout (default: 30000ms)
-
-### Species Configuration
-
-- Default species: `homo_sapiens`
-- Automatic species validation
-- Support for all Ensembl divisions
-
-## API Coverage
-
-This server provides access to major Ensembl REST API endpoints:
-
-### Lookup & Search
-
-- `/lookup/id/{id}` - Gene/transcript lookup
-- `/xrefs/symbol/{species}/{symbol}` - Gene search functionality
-
-### Sequences
-
-- `/sequence/id/{id}` - Feature sequences
-- `/sequence/region/{species}/{region}` - Genomic sequences
-
-### Comparative Genomics
-
-- `/homology/id/{species}/{id}` - Homology data
-- `/genetree/member/id/{species}/{id}` - Gene trees
-
-### Variation
-
-- `/overlap/region/{species}/{region}` - Variant data
-- `/vep/{species}/id` or `/vep/{species}/hgvs` - Variant effect prediction
-
-### Regulation
-
-- `/overlap/region/{species}/{region}?feature=regulatory` - Regulatory features
-- `/overlap/region/{species}/{region}?feature=motif` - Motif features
-
-### Cross-references
-
-- `/xrefs/id/{id}` - External database references
-- `/map/{species}/{source}/{region}/{target}` - Coordinate mapping
-
-### Information
-
-- `/info/species` - Available species
-- `/info/assembly/{species}` - Assembly information
-
-## Support
-
-For issues related to:
-
-- **Server functionality**: Check server logs and error messages
-- **Ensembl data**: Refer to [Ensembl documentation](https://rest.ensembl.org/)
-- **API usage**: See [Ensembl REST API guide](https://github.com/Ensembl/ensembl-rest/wiki)
-
-## Contributing
-
-Contributions are welcome! Please ensure:
-
-- TypeScript compliance
-- Comprehensive error handling
-- Documentation updates
-- Test coverage for new features
-
-## Related Tools
-
-This server integrates well with other bioinformatics MCP servers:
-
-- **UniProt Server**: Protein data integration
-- **AlphaFold Server**: 3D structure predictions
-- **STRING Server**: Protein interaction networks
-- **PDB Server**: Structural biology data
-
 ## About Augmented Nature
 
 This Ensembl MCP Server is developed by [Augmented Nature](https://augmentednature.ai), a company focused on building AI-powered tools for scientific research and discovery.
 
-
 ## Citation
 If you use this project in your research or publications, please cite it as follows:
 
-```bibtex @misc{ensemblmcp2025, 
+```bibtex
+@misc{ensemblmcp2025,
 author = {Moudather Chelbi},
 title = {Ensembl MCP Server},
 year = {2025},
 howpublished = {https://github.com/Augmented-Nature/Ensembl-MCP-Server},
 note = {Accessed: 2025-06-29}
-
-## Local checks
-
-Use Node.js 26 or later. Run `npm ci` and `npm test` to build the server and run offline tests over MCP stdio. Run `npm start` to start the server.
+}
+```
