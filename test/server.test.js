@@ -61,8 +61,8 @@ test('routes non-ENS identifiers and assembly names correctly', async () => {
 });
 
 test('routes identifiers and HGVS notation in separate JSON requests', async () => {
-  assert.deepEqual(await call('get_variant_consequences', { variants: ['rs1'] }), { ids: ['rs1'] });
-  assert.deepEqual(await call('get_variant_consequences', { variants: ['id:x'] }), { hgvs_notations: ['id:x'] });
+  assert.deepEqual(await call('get_variant_consequences', { variants: ['rs1'] }), [{ ids: ['rs1'] }]);
+  assert.deepEqual(await call('get_variant_consequences', { variants: ['id:x'] }), [{ hgvs_notations: ['id:x'] }]);
   await assert.rejects(call('get_variant_consequences', { variants: ['rs1', 'id:x'] }), /separately/);
 });
 
@@ -84,4 +84,11 @@ test('returns FASTA by default and JSON when requested', async () => {
   assert.equal((await call('batch_sequence_fetch', { ...args, format: 'json' })).batch_results[0].data.seq, 'NN');
   const cds = await client.callTool({ name: 'get_cds_sequence', arguments: { transcript_id: 'example' } });
   assert.match(cds.content[0].text, /^>example/);
+});
+
+test('accepts multiple JSON sequences when requested', async () => {
+  const rows = await call('get_sequence', {
+    region: '11:5226900-5226905', format: 'json', multiple_sequences: true,
+  });
+  assert.deepEqual(rows, [{ seq: 'NN' }, { seq: 'N' }]);
 });

@@ -225,6 +225,41 @@ class EnsemblServer {
       },
     });
 
+    this.apiClient.interceptors.response.use(response => {
+      const { data, config } = response;
+      const path = config.url || '';
+      const accept = String(config.headers.Accept || '');
+      if (typeof data === 'string') {
+        if (accept.includes('xml') && /^\s*<(?!html|!doctype html)/i.test(data)) return response;
+        if (path.startsWith('/sequence/') && (accept.includes('fasta') ? data.startsWith('>') :
+            accept.includes('plain') && /^[A-Za-z*\s-]+$/.test(data))) return response;
+        throw new Error('Unexpected Ensembl text response');
+      }
+      let valid = !!data && typeof data === 'object';
+      if (path === '/lookup/id') {
+        const { ids } = typeof config.data === 'string' ? JSON.parse(config.data) : config.data;
+        valid = valid && !Array.isArray(data) && ids.every((id: string) =>
+          Object.hasOwn(data, id) && (data[id] === null || (typeof data[id] === 'object' &&
+            (!data[id].id || data[id].id === id.split('.')[0] || data[id].id === id))));
+      } else if (path.startsWith('/lookup/')) {
+        valid = !!data?.id && (!path.startsWith('/lookup/id/') ||
+          decodeURIComponent(path.split('/').pop()!).split('.')[0].toUpperCase() === String(data.id).split('.')[0].toUpperCase());
+      } else if (path.startsWith('/sequence/')) {
+        valid = Array.isArray(data)
+          ? config.params?.multiple_sequences === 1 && data.length > 0 &&
+            data.every(row => typeof row?.seq === 'string' && row.seq.length > 0)
+          : typeof data?.seq === 'string' && data.seq.length > 0;
+      }
+      else if (path.startsWith('/info/assembly/')) valid = !!data?.assembly_name;
+      else if (path === '/info/species') valid = Array.isArray(data?.species);
+      else if (path.startsWith('/map/')) valid = Array.isArray(data?.mappings);
+      else if (path.startsWith('/homology/')) valid = Array.isArray(data?.data);
+      else if (path.startsWith('/genetree/')) valid = !!(data?.tree || data?.id || data?.rooted);
+      else if (/^\/(vep|xrefs|overlap)\//.test(path)) valid = Array.isArray(data);
+      if (!valid) throw new Error('Incomplete Ensembl response');
+      return response;
+    });
+
     this.setupResourceHandlers();
     this.setupToolHandlers();
 
@@ -763,7 +798,8 @@ class EnsemblServer {
       });
 
       const gene = response.data;
-      let transcripts = gene.Transcript || [];
+      if (!Array.isArray(gene.Transcript)) throw new Error('Missing expanded transcript list');
+      let transcripts = gene.Transcript;
 
       if (args.canonical_only) {
         transcripts = transcripts.filter((t: any) => t.is_canonical === 1);
