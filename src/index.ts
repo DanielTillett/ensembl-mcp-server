@@ -25,7 +25,7 @@ const isValidGeneArgs = (
     args.gene_id.length > 0 &&
     (args.species === undefined || typeof args.species === 'string') &&
     (args.expand === undefined || typeof args.expand === 'boolean') &&
-    (args.format === undefined || ['json', 'fasta', 'gff'].includes(args.format))
+    (args.format === undefined || args.format === 'json')
   );
 };
 
@@ -366,7 +366,7 @@ class EnsemblServer {
               gene_id: { type: 'string', description: 'Ensembl gene ID or gene symbol (e.g., ENSG00000139618, BRCA2)' },
               species: { type: 'string', description: 'Species name (default: homo_sapiens)' },
               expand: { type: 'boolean', description: 'Include transcript and exon details (default: false)' },
-              format: { type: 'string', enum: ['json', 'fasta', 'gff'], description: 'Output format (default: json)' },
+              format: { type: 'string', enum: ['json'], description: 'Gene metadata is available as JSON. Use get_sequence for FASTA.' },
             },
             required: ['gene_id'],
           },
@@ -723,7 +723,6 @@ class EnsemblServer {
 
     try {
       const species = this.getDefaultSpecies(args.species);
-      const format = args.format || 'json';
 
       const id = encodeURIComponent(args.gene_id);
       const endpoint = /^(?:ENS[A-Z]*\d+(?:\.\d+)?|MGP_[\w]+_G\d+|WBGene\d+)$/i.test(args.gene_id)
@@ -733,10 +732,6 @@ class EnsemblServer {
 
       if (args.expand) {
         params.expand = 1;
-      }
-
-      if (format !== 'json') {
-        params.format = format;
       }
 
       const response = await this.apiClient.get(endpoint, { params });
@@ -826,6 +821,11 @@ class EnsemblServer {
     }
   }
 
+  private sequenceHeaders(format: string) {
+    const accept = format === 'json' ? 'application/json' : 'text/x-fasta';
+    return { Accept: accept, 'Content-Type': accept };
+  }
+
   private async handleGetSequence(args: any) {
     if (!isValidSequenceArgs(args)) {
       throw new McpError(ErrorCode.InvalidParams, 'Invalid sequence arguments');
@@ -856,7 +856,7 @@ class EnsemblServer {
         params.multiple_sequences = 1;
       }
 
-      const response = await this.apiClient.get(endpoint, { params });
+      const response = await this.apiClient.get(endpoint, { params, headers: this.sequenceHeaders(format) });
 
       return {
         content: [
@@ -889,6 +889,7 @@ class EnsemblServer {
           type: 'cds',
           species,
         },
+        headers: this.sequenceHeaders(format),
       });
 
       return {
@@ -1227,22 +1228,13 @@ class EnsemblServer {
 
     try {
       const species = this.getDefaultSpecies(args.species);
-      const format = args.format || 'json';
-
-      const geneData = { ids: args.gene_ids };
-
-      const response = await this.apiClient.post('/lookup/id', geneData, {
-        params: { species, format },
+      const accept = args.format === 'xml' ? 'text/xml' : 'application/json';
+      const response = await this.apiClient.post('/lookup/id', { ids: args.gene_ids }, {
+        params: { species },
+        headers: { Accept: accept },
       });
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify(response.data, null, 2),
-          },
-        ],
-      };
+      const text = typeof response.data === 'string' ? response.data : JSON.stringify(response.data, null, 2);
+      return { content: [{ type: 'text', text }] };
     } catch (error) {
       return this.handleError(error, 'batch gene lookup');
     }

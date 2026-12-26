@@ -6,7 +6,12 @@ axios.defaults.adapter = async config => {
   if (url === '/xrefs/symbol/homo_sapiens/example' && params.object_type === 'gene') {
     return { data: [{ id: 'one' }, { id: 'two' }] };
   }
+  if (url.startsWith('/sequence/') && !url.includes('outage')) {
+    return { data: config.headers.Accept === 'text/x-fasta' ? '>example\nNN\n' : { seq: 'NN' } };
+  }
   if (url === '/lookup/id') {
+    if (params?.format) throw new Error('Unexpected lookup format parameter');
+    if (config.headers.Accept === 'text/xml') return { data: '<opt/>' };
     const ids = JSON.parse(config.data).ids;
     return { data: Object.fromEntries(ids.map(id => [id, { biotype: id === 'one' ? 'a' : 'b' }])) };
   }
