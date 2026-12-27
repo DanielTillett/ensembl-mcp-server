@@ -119,12 +119,11 @@ Default species is `homo_sapiens` when not specified.
 
 ## Error handling
 
-The server provides comprehensive error handling:
+Set the MCP client timeout to at least 120 seconds. Each call has a 110-second deadline shared by all pages, batch items and retries. Each HTTP attempt can take up to 35 seconds.
 
-- **Invalid Parameters**: Clear validation messages
-- **API Errors**: Detailed error information from Ensembl
-- **Network Issues**: Timeout and connectivity error handling
-- **Species Validation**: Automatic species name validation
+The server retries temporary network errors and HTTP 408, 500, 502, 503 and 504 responses up to twice. This applies to GET requests and read-only POST queries for batch lookups and variant consequences. The server waits half a second before the first retry and one second before the second.
+
+Cancelling a call stops pending requests and retries. Rate limits, responses with a `Retry-After` header, invalid input and certificate errors are returned without retrying.
 
 ## About Augmented Nature
 

@@ -13,6 +13,7 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import axios, { AxiosInstance } from 'axios';
+import { ensemblAdapter, runEnsemblCall } from './requests.js';
 
 // Type guards and validation functions
 const isValidGeneArgs = (
@@ -217,7 +218,7 @@ class EnsemblServer {
     // Initialize Ensembl REST API client
     this.apiClient = axios.create({
       baseURL: 'https://rest.ensembl.org',
-      timeout: 30000,
+      adapter: ensemblAdapter(axios.getAdapter(axios.defaults.adapter)),
       headers: {
         'User-Agent': 'Ensembl-MCP-Server/1.0.0',
         'Content-Type': 'application/json',
@@ -305,7 +306,7 @@ class EnsemblServer {
     // Handle resource requests
     this.server.setRequestHandler(
       ReadResourceRequestSchema,
-      async (request) => {
+      (request, { signal }) => runEnsemblCall(signal, async () => {
         const uri = request.params.uri;
 
         // Handle gene info requests
@@ -384,7 +385,7 @@ class EnsemblServer {
           ErrorCode.InvalidRequest,
           `Invalid URI format: ${uri}`
         );
-      }
+      })
     );
   }
 
@@ -656,7 +657,7 @@ class EnsemblServer {
       tool.name, ajv.getValidator({ ...tool.inputSchema, additionalProperties: false }),
     ]));
 
-    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    this.server.setRequestHandler(CallToolRequestSchema, (request, { signal }) => runEnsemblCall(signal, async () => {
       const { name, arguments: args } = request.params;
 
       const check = validators.get(name)?.(args ?? {});
@@ -714,7 +715,7 @@ class EnsemblServer {
             `Unknown tool: ${name}`
           );
       }
-    });
+    }));
   }
 
   // Utility methods
