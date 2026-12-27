@@ -10,6 +10,23 @@ axios.defaults.adapter = async config => {
     if (params.multiple_sequences) return { config, data: [{ seq: 'NN' }, { seq: 'N' }] };
     return { config, data: config.headers.Accept === 'text/x-fasta' ? '>example\nNN\n' : { seq: 'NN' } };
   }
+  if (url === '/lookup/id/transcript-test') {
+    throw new axios.AxiosError('unavailable', undefined, config, undefined, {
+      status: 500, headers: {}, data: '<html>Service error</html>',
+    });
+  }
+  if (url === '/lookup/id' && params?.expand === 1) {
+    const { ids } = JSON.parse(config.data);
+    if (config.method !== 'post' || ids.length !== 1 || ids[0] !== 'transcript-test' ||
+        params.species !== 'mus_musculus' || config.headers['Content-Type'] !== 'application/json') {
+      throw new Error('Incorrect expanded batch query');
+    }
+    const gene = {
+      id: ids[0], display_name: 'Test gene',
+      Transcript: [{ id: 'first', is_canonical: 0 }, { id: 'second', is_canonical: 1 }],
+    };
+    return { config, data: JSON.stringify({ [gene.id]: gene }) };
+  }
   if (url === '/lookup/id') {
     if (params?.format) throw new Error('Unexpected lookup format parameter');
     if (config.headers.Accept === 'text/xml') return { config, data: '<opt/>' };

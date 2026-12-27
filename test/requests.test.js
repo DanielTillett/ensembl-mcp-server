@@ -10,7 +10,8 @@ function httpError(status, headers = {}) {
 }
 
 function mockDelays(t) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
   // Update the named timers/promises import used by the adapter.
   syncBuiltinESMExports();
   t.after(() => {
@@ -142,5 +143,179 @@ test('the call deadline also stops subsequent pages in the same call', async t =
     deadline.abort(new Error('Call deadline'));
     await assert.rejects(client.get('/second'), /Call deadline/);
   });
+  assert.equal(send.mock.callCount(), 1);
+});
+
+for (const url of ['/info/assembly/example', '/overlap/region/example/1:1-2']) {
+  test('recovers from repeated gateway errors on ' + url, async t => {
+    const { client, send } = simulate(t, httpError(500), httpError(503), httpError(500));
+    const result = runEnsemblCall(new AbortController().signal, () =>
+      client.get(url, { params: { feature: 'example' } }));
+    for (const [index, delay] of [5000, 20000, 40000].entries()) {
+      await flush();
+      t.mock.timers.tick(delay - 1);
+      await flush();
+      assert.equal(send.mock.callCount(), index + 1);
+      t.mock.timers.tick(1);
+    }
+    assert.ok((await result).data.ok);
+    assert.equal(send.mock.callCount(), 4);
+    for (const { arguments: [config] } of send.mock.calls.slice(1)) {
+      assert.equal(config.httpsAgent, false);
+      assert.equal(config.url, url);
+      assert.equal(config.params.feature, 'example');
+    }
+  });
+}
+
+test('a slow gene tree can finish within the remaining call budget', async t => {
+  mockDelays(t);
+  const timers = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    timers.push({ ms, controller });
+    return controller.signal;
+  });
+  let attempts = 0;
+  const client = axios.create({ adapter: ensemblAdapter(async config => {
+    if (++attempts <= 2) {
+      timers.at(-1).controller.abort();
+      throw new CanceledError();
+    }
+    assert.equal(config.signal.aborted, false);
+    return { config, data: 'ok' };
+  }) });
+  const result = runEnsemblCall(new AbortController().signal, () =>
+    client.get('/genetree/member/id/example/one'));
+  for (const delay of [500, 1000]) {
+    await flush();
+    t.mock.timers.tick(delay);
+  }
+  assert.equal((await result).data, 'ok');
+  assert.deepEqual(timers.map(t => t.ms), [110000, 35000, 35000]);
+});
+
+test('persistent server failures stop after the last GET', async t => {
+  const { client, send } = simulate(t, ...Array.from({ length: 5 }, () => httpError(500)));
+  const call = runEnsemblCall(new AbortController().signal, () => client.get('/example'));
+  const result = assert.rejects(call, /HTTP 500/);
+  for (const delay of [5000, 20000, 40000]) {
+    await flush();
+    t.mock.timers.tick(delay);
+  }
+  await result;
+  assert.equal(send.mock.callCount(), 4);
+});
+
+test('a slow 503 counts towards the retry delay', async t => {
+  mockDelays(t);
+  let calls = 0;
+  const client = axios.create({ adapter: ensemblAdapter(async config => {
+    if (++calls === 1) {
+      t.mock.timers.tick(21000);
+      throw httpError(503);
+    }
+    return { config, data: 'ok' };
+  }) });
+  const result = runEnsemblCall(new AbortController().signal, () => client.get('/example'));
+  await flush();
+  t.mock.timers.tick(500);
+  assert.equal((await result).data, 'ok');
+  assert.equal(calls, 2);
+});
+
+test('the shared deadline interrupts the longer gateway backoff', async t => {
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => ms === 110000 ? deadline.signal : timeout(ms));
+  const { client, send } = simulate(t, httpError(500), httpError(500));
+  const call = runEnsemblCall(new AbortController().signal, () => client.get('/example'));
+  await flush();
+  t.mock.timers.tick(5000);
+  await flush();
+  deadline.abort();
+  await assert.rejects(call, { name: 'AbortError' });
+  t.mock.timers.tick(110000);
+  assert.equal(send.mock.callCount(), 2);
+});
+
+test('a timed out gene lookup gets a longer second attempt within the call deadline', async t => {
+  mockDelays(t);
+  const timers = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    const controller = new AbortController();
+    timers.push({ ms, controller });
+    return controller.signal;
+  });
+  const send = t.mock.fn(async config => {
+    if (timers.length === 2) {
+      timers[1].controller.abort();
+      throw new CanceledError();
+    }
+    assert.equal(config.signal.aborted, false);
+    return { config, data: { id: 'example' } };
+  });
+  const client = axios.create({ adapter: ensemblAdapter(send) });
+  const result = runEnsemblCall(new AbortController().signal, () =>
+    client.get('/lookup/id/example', { params: { species: 'example' } }));
+  await flush();
+  t.mock.timers.tick(500);
+  assert.equal((await result).data.id, 'example');
+  assert.deepEqual(timers.map(t => t.ms), [110000, 35000, 60000]);
+  assert.equal(send.mock.calls[1].arguments[0].params.species, 'example');
+});
+
+test('batch lookup retries 500s on fresh connections with the original body and format', async t => {
+  const { client, send } = simulate(t, httpError(500), httpError(500), httpError(500));
+  const result = runEnsemblCall(new AbortController().signal, () =>
+    client.post('/lookup/id', { ids: ['one', 'two'] }, {
+      params: { species: 'example' }, headers: { Accept: 'text/xml' },
+    }));
+  for (const [index, delay] of [5000, 20000, 40000].entries()) {
+    await flush();
+    t.mock.timers.tick(delay - 1);
+    await flush();
+    assert.equal(send.mock.callCount(), index + 1);
+    t.mock.timers.tick(1);
+  }
+  assert.ok((await result).data.ok);
+  assert.equal(send.mock.callCount(), 4);
+  for (const { arguments: [config] } of send.mock.calls.slice(1)) {
+    assert.equal(config.url, '/lookup/id');
+    assert.equal(config.data, '{"ids":["one","two"]}');
+    assert.equal(config.params.species, 'example');
+    assert.equal(config.headers.Accept, 'text/xml');
+    assert.equal(config.httpsAgent, false);
+  }
+});
+
+test('expanded transcript retries alternate endpoints under one retry limit', async t => {
+  mockDelays(t);
+  const send = t.mock.fn(async () => { throw httpError(500); });
+  const client = axios.create({ adapter: ensemblAdapter(send, 'one') });
+  const result = assert.rejects(runEnsemblCall(new AbortController().signal, () =>
+    client.get('/lookup/id/one', { params: { species: 'example', expand: 1 } })), /HTTP 500/);
+  for (const delay of [5000, 20000, 40000]) {
+    await flush();
+    t.mock.timers.tick(delay);
+  }
+  await result;
+  const attempts = send.mock.calls.map(c => c.arguments[0]);
+  assert.deepEqual(attempts.map(c => [c.method, c.url, c.data]), [
+    ['get', '/lookup/id/one', undefined],
+    ['post', '/lookup/id', '{"ids":["one"]}'],
+    ['get', '/lookup/id/one', undefined],
+    ['post', '/lookup/id', '{"ids":["one"]}'],
+  ]);
+  for (const config of attempts) {
+    assert.deepEqual(config.params, { species: 'example', expand: 1 });
+  }
+});
+
+test('a rate limit stops transcript lookup before switching routes', async t => {
+  const send = t.mock.fn(async () => { throw httpError(429); });
+  const client = axios.create({ adapter: ensemblAdapter(send, 'one') });
+  await assert.rejects(runEnsemblCall(new AbortController().signal, () =>
+    client.get('/lookup/id/one', { params: { expand: 1 } })), /HTTP 429/);
   assert.equal(send.mock.callCount(), 1);
 });

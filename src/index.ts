@@ -199,6 +199,7 @@ const isValidMotifArgs = (
 
 class EnsemblServer {
   private server: Server;
+  private readonly send = axios.getAdapter(axios.defaults.adapter);
   private apiClient: AxiosInstance;
 
   constructor() {
@@ -218,7 +219,7 @@ class EnsemblServer {
     // Initialize Ensembl REST API client
     this.apiClient = axios.create({
       baseURL: 'https://rest.ensembl.org',
-      adapter: ensemblAdapter(axios.getAdapter(axios.defaults.adapter)),
+      adapter: ensemblAdapter(this.send),
       headers: {
         'User-Agent': 'Ensembl-MCP-Server/1.0.0',
         'Content-Type': 'application/json',
@@ -794,12 +795,14 @@ class EnsemblServer {
 
     try {
       const species = this.getDefaultSpecies(args.species);
-      const response = await this.apiClient.get(`/lookup/id/${args.gene_id}`, {
+      const id = args.gene_id;
+      const response = await this.apiClient.get('/lookup/id/' + encodeURIComponent(id), {
         params: { species, expand: 1 },
+        adapter: ensemblAdapter(this.send, id),
       });
 
-      const gene = response.data;
-      if (!Array.isArray(gene.Transcript)) throw new Error('Missing expanded transcript list');
+      const gene = response.config.url === '/lookup/id' ? response.data[id] : response.data;
+      if (!gene?.id || !Array.isArray(gene.Transcript)) throw new Error('Missing expanded transcript list');
       let transcripts = gene.Transcript;
 
       if (args.canonical_only) {

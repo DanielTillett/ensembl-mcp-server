@@ -92,3 +92,13 @@ test('accepts multiple JSON sequences when requested', async () => {
   });
   assert.deepEqual(rows, [{ seq: 'NN' }, { seq: 'N' }]);
 });
+
+test('transcripts recover from a 500 and preserve species and canonical filtering', async () => {
+  const result = await call('get_transcripts', {
+    gene_id: 'transcript-test', species: 'mus_musculus', canonical_only: true,
+  });
+  assert.deepEqual(result, {
+    gene_id: 'transcript-test', gene_name: 'Test gene',
+    transcript_count: 1, transcripts: [{ id: 'second', is_canonical: 1 }],
+  });
+});

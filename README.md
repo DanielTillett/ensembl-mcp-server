@@ -119,9 +119,13 @@ Default species is `homo_sapiens` when not specified.
 
 ## Error handling
 
-Set the MCP client timeout to at least 120 seconds. Each call has a 110-second deadline shared by all pages, batch items and retries. Each HTTP attempt can take up to 35 seconds.
+Set the MCP client timeout to at least 120 seconds. Each call has a 110-second deadline shared by all pages, batch items and retries. Attempts normally allow 35 seconds. If a gene lookup times out, its second attempt can take up to 60 seconds. A third or fourth GET or batch lookup can use the remaining time.
 
-The server retries temporary network errors and HTTP 408, 500, 502, 503 and 504 responses up to twice. This applies to GET requests and read-only POST queries for batch lookups and variant consequences. The server waits half a second before the first retry and one second before the second.
+The server retries temporary network errors and HTTP 408 responses up to twice. It also retries HTTP 500, 502, 503 and 504 responses. Read-only variant consequence queries allow up to two retries.
+
+For those four server errors, GET requests and read-only batch gene lookups can retry up to three times using fresh connections. Retries start no earlier than 5, 25 and 65 seconds from the first attempt. A slow response counts towards the wait. All attempts share the original deadline.
+
+If a transcript lookup encounters a temporary error, retries alternate between the single-gene endpoint and a batch lookup of the same gene. Both use the requested species and expanded transcript data. They share the same retry limit and deadline.
 
 Cancelling a call stops pending requests and retries. Rate limits, responses with a `Retry-After` header, invalid input and certificate errors are returned without retrying.
 
